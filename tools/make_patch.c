@@ -452,21 +452,29 @@ bool verify_completeness(FILE *restrict orig_rom, FILE *restrict new_rom, struct
 		if (orig_byte == EOF || new_byte == EOF) {
 			return orig_byte == new_byte;
 		}
-		struct Patch *patch = &((struct Patch *)patches->data)[index];
-		if (index < patches->size && patch->offset == offset) {
-			if (fseek(orig_rom, patch->size, SEEK_CUR)) {
-				return false;
+		/* Validate index before accessing patches array to prevent out-of-bounds read (CWE-129) */
+		if (index < patches->size) {
+			struct Patch *patch = &((struct Patch *)patches->data)[index];
+			if (patch->offset == offset) {
+				if (fseek(orig_rom, patch->size, SEEK_CUR)) {
+					return false;
+				}
+				if (fseek(new_rom, patch->size, SEEK_CUR)) {
+					return false;
+				}
+				offset += patch->size;
+				index++;
+				continue;
 			}
-			if (fseek(new_rom, patch->size, SEEK_CUR)) {
-				return false;
-			}
-			offset += patch->size;
-			index++;
-		} else if (orig_byte != new_byte) {
+		}
+		if (orig_byte != new_byte) {
 			fprintf(stderr, PROGRAM_NAME ": Warning: Unpatched difference at offset: 0x%x\n", offset);
 			fprintf(stderr, "    Original ROM value: 0x%02x\n", orig_byte);
 			fprintf(stderr, "    Patched ROM value: 0x%02x\n", new_byte);
-			fprintf(stderr, "    Current patch offset: 0x%06x\n", patch->offset);
+			if (index < patches->size) {
+				struct Patch *patch = &((struct Patch *)patches->data)[index];
+				fprintf(stderr, "    Current patch offset: 0x%06x\n", patch->offset);
+			}
 			return false;
 		}
 	}
